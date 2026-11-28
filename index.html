@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Castle Invasion</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="cabinet">
+    <header class="hud-bar">
+      <div class="hud-group">
+        <span class="hud-label">HP</span>
+        <div class="hp-track" aria-label="Health">
+          <div id="hpFill" class="hp-fill"></div>
+        </div>
+        <span id="hpValue" class="hud-value">100/100</span>
+      </div>
+
+      <div class="hud-group objective-group">
+        <span id="levelValue" class="hud-level">LVL 1</span>
+        <span class="hud-label">OBJECTIVE</span>
+        <span id="objectiveText" class="hud-objective">Find the Royal Crown</span>
+      </div>
+
+      <div class="hud-group">
+        <span id="seedDisplay" class="hud-seed"></span>
+        <span class="hud-label">DEFEATED</span>
+        <span id="killsValue" class="hud-value">0</span>
+        <button id="muteBtn" class="hud-btn" type="button" title="Toggle Sound (M)">Sound: ON</button>
+      </div>
+    </header>
+
+    <div class="viewport-wrap">
+      <canvas id="gameCanvas" width="480" height="300"></canvas>
+      <div id="toast" class="toast" aria-live="polite"></div>
+
+      <section id="startOverlay" class="overlay visible">
+        <h1>CASTLE INVASION</h1>
+        <p class="story">
+          Sneak or fight your way into the castle, steal the Royal Crown, and escape through the gate.
+        </p>
+        <div class="controls-grid">
+          <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>L-Stick</kbd> Move</div>
+          <div><kbd>&larr;</kbd><kbd>&rarr;</kbd> / Mouse / <kbd>R-Stick</kbd> Turn</div>
+          <div><kbd>Click</kbd> / <kbd>F</kbd> / <kbd>RT</kbd><kbd>RB</kbd><kbd>X</kbd> Sword</div>
+          <div><kbd>E</kbd> / <kbd>Space</kbd> / <kbd>A</kbd><kbd>LT</kbd><kbd>LB</kbd> Door / Exit</div>
+        </div>
+        <label class="seed-row">
+          <span>Seed (optional):</span>
+          <input id="seedInput" type="text" placeholder="Random" maxlength="24" />
+        </label>
+        <button id="startBtn" class="primary-btn" type="button">Enter Castle</button>
+      </section>
+
+      <section id="victoryOverlay" class="overlay">
+        <h2 id="victoryTitle" class="victory-title">LEVEL 1 COMPLETE!</h2>
+        <p class="story">You escaped the castle with the Royal Crown! Ready for the next keep?</p>
+        <div id="victoryStats" class="stats-box"></div>
+        <div id="stealthBadge" class="badge hidden">GHOST THIEF — Zero Kills!</div>
+        <button id="playAgainBtn" class="primary-btn" type="button">Next Level</button>
+      </section>
+
+      <section id="gameOverOverlay" class="overlay">
+        <h2 id="gameOverTitle" class="gameover-title">FALLEN IN THE CASTLE</h2>
+        <p class="story">The castle defenders caught up with you.</p>
+        <div id="gameOverStats" class="stats-box run-summary"></div>
+        <button id="tryAgainBtn" class="primary-btn" type="button">Try Again (Level 1)</button>
+      </section>
+    </div>
+
+    <footer class="controls-bar">
+      <span><kbd>WASD</kbd> Move</span>
+      <span><kbd>&larr;</kbd><kbd>&rarr;</kbd> / Mouse Look</span>
+      <span><kbd>Click</kbd> / <kbd>F</kbd> Sword</span>
+      <span><kbd>E</kbd> / <kbd>Space</kbd> Door / Exit</span>
+      <span><kbd>M</kbd> Mute</span>
+      <span>Xbox: <kbd>Sticks</kbd> Move/Turn <kbd>RT</kbd>/<kbd>RB</kbd>/<kbd>X</kbd> Sword <kbd>A</kbd>/<kbd>LT</kbd>/<kbd>LB</kbd> Door/Exit</span>
+    </footer>
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
+
