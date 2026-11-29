@@ -67,6 +67,44 @@ function drawSword(ctx, width, height, player, attackTimer) {
   ctx.restore();
 }
 
+function drawCrownIcon(ctx, minimapOriginX, minimapOriginY) {
+  const size = 24;
+  const gap = 6;
+  const boxX = minimapOriginX - 2 - gap - (size + 4);
+  const boxY = minimapOriginY - 2;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(10, 9, 10, 0.8)';
+  ctx.fillRect(boxX, boxY, size + 4, size + 4);
+  ctx.strokeStyle = 'rgba(229, 185, 76, 0.85)';
+  ctx.strokeRect(boxX - 0.5, boxY - 0.5, size + 5, size + 5);
+
+  const cx = boxX + 2;
+  const cy = boxY + 2;
+
+  // Pixel-art Royal Crown centered inside the 24x24 area
+  ctx.fillStyle = '#f2c94c';
+  ctx.fillRect(cx + 4, cy + 12, 16, 7);
+  ctx.fillRect(cx + 4, cy + 7, 3, 5);
+  ctx.fillRect(cx + 10, cy + 5, 4, 7);
+  ctx.fillRect(cx + 17, cy + 7, 3, 5);
+
+  ctx.fillStyle = '#fff3b0';
+  ctx.fillRect(cx + 11, cy + 6, 2, 4);
+  ctx.fillRect(cx + 5, cy + 8, 1, 3);
+  ctx.fillRect(cx + 18, cy + 8, 1, 3);
+
+  ctx.fillStyle = '#d4aa42';
+  ctx.fillRect(cx + 4, cy + 17, 16, 2);
+
+  ctx.fillStyle = '#d93838';
+  ctx.fillRect(cx + 11, cy + 13, 2, 3);
+  ctx.fillStyle = '#38a3d9';
+  ctx.fillRect(cx + 6, cy + 14, 2, 2);
+  ctx.fillRect(cx + 16, cy + 14, 2, 2);
+  ctx.restore();
+}
+
 function drawMinimap(ctx, width, state) {
   const { level, player, hasTreasure } = state;
   const viewTiles = 21;
@@ -162,6 +200,10 @@ function drawMinimap(ctx, width, state) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
   ctx.restore();
+
+  if (hasTreasure) {
+    drawCrownIcon(ctx, originX, originY);
+  }
 }
 
 function getSpriteTexture(entity, textures) {

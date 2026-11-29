@@ -1,5 +1,13 @@
 # Copilot Journal
 
+## 2026-11-28 18:55 -08:00
+**Prompt:**
+> When the player has the crown, it should show an icon of it to the left of the minimap, top-justified with the minimap.
+
+**Summary of Changes:**
+- Added `drawCrownIcon()` in [src/raycaster.js](file:///h:/Documents/GitHub/castle-invasion/src/raycaster.js) to draw a pixel-art Royal Crown badge immediately to the left of the minimap and top-justified with the minimap border whenever `hasTreasure` is true.
+- Verified with `npm run validate` (16 files syntax-checked, 20/20 tests passing).
+
 ## 2026-11-28 18:49 -08:00
 **Prompt:**
 > For the monster alert sound, it should be more intimidating. 
