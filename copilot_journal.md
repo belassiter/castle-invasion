@@ -1,5 +1,37 @@
 # Copilot Journal
 
+## 2026-11-28 18:49 -08:00
+**Prompt:**
+> For the monster alert sound, it should be more intimidating. 
+
+**Summary of Changes:**
+- Upgraded `playMonsterAlert()` in [src/audio.js](file:///h:/Documents/GitHub/castle-invasion/src/audio.js) with a lowpass-filtered dual detuned sawtooth growl modulated by a 26Hz LFO snarl, layered with a bandpass-filtered noise roar burst.
+- Verified with `npm run validate` (16 files syntax-checked, 20/20 tests passing).
+
+## 2026-11-28 18:43 -08:00
+**Prompt:**
+> Let's do some cleanup
+> 1. Make it so characters/enemies can't go through each other.
+> 2. There's some weird cases where there's two doors, offset where one is back from the other. All doors should have a wall to the left and right
+> 3. I generally like the rooms that come up. But let's add one more of a narrow hallway with doors opening to rooms on either side.
+> 4. Let's add a (quiet) walking sound.
+> 5. Let's make the alerted sound different for guards vs monsters
+> 6. On the summary screen, don't show the level size
+> 7. On the summary screen, add a symbol for the level achievements on the far right. For example, peace sign if no enemies defeated. Skull if all enemies were defeated. (add this achievement, I noticed you already had the ghost achievement)
+> questions?
+>
+> 1. one. Let's not guarantee it. But let's have it have a minimum of 4 doors (2 on each side), maximum of 10.
+> 2. yes, all enemies including spawned ones. When a level is complete, show the appropriate achivement(s). In the level summary list, include it as appopriate for each level row.
+> 3. I don't think the user ever needs to see the size.
+
+**Summary of Changes:**
+- Added solid actor-to-actor collision checks in [src/game.js](file:///h:/Documents/GitHub/castle-invasion/src/game.js) (`PLAYER_ENEMY_MIN_DIST = 0.52`) and [src/entities.js](file:///h:/Documents/GitHub/castle-invasion/src/entities.js) (`ENEMY_ENEMY_MIN_DIST = 0.54`) so living enemies and the player cannot walk through one another while dead enemies remain passable.
+- Tightened doorframe & corridor carving rules in [src/generator.js](file:///h:/Documents/GitHub/castle-invasion/src/generator.js) (`hasStrictDoorFrame`, `hasAdjacentDoorOrExit`, Chebyshev distance `> 1` door separation, and strict corridor neighbor checks) so every door has solid walls left/right and no offset/diagonal double-doors occur.
+- Added `tryPlaceHallwayWing()` in [src/generator.js](file:///h:/Documents/GitHub/castle-invasion/src/generator.js) to opportunistically generate a 1-tile-wide narrow hallway with 2–5 rooms per side (4–10 doors total).
+- Added quiet walking footsteps (`playFootstep`) and distinct `playGuardAlert` / `playMonsterAlert` tones in [src/audio.js](file:///h:/Documents/GitHub/castle-invasion/src/audio.js), wired into [src/game.js](file:///h:/Documents/GitHub/castle-invasion/src/game.js) and [src/entities.js](file:///h:/Documents/GitHub/castle-invasion/src/entities.js).
+- Removed level dimensions from HUD/toasts/summary screens in [src/game.js](file:///h:/Documents/GitHub/castle-invasion/src/game.js) and [src/main.js](file:///h:/Documents/GitHub/castle-invasion/src/main.js), and added `☮` (zero kills) and `💀` (all enemies including spawned reinforcements defeated) achievements on Level Complete and on the far right of each Game Over summary row in [index.html](file:///h:/Documents/GitHub/castle-invasion/index.html), [styles.css](file:///h:/Documents/GitHub/castle-invasion/styles.css), and [src/main.js](file:///h:/Documents/GitHub/castle-invasion/src/main.js).
+- Expanded [tests/generator.test.js](file:///h:/Documents/GitHub/castle-invasion/tests/generator.test.js), [tests/entities.test.js](file:///h:/Documents/GitHub/castle-invasion/tests/entities.test.js), and [tests/game.test.js](file:///h:/Documents/GitHub/castle-invasion/tests/game.test.js), and verified with `npm run validate` (16 files syntax-checked, 20/20 tests passing).
+
 ## 2026-11-28 15:08 -08:00
 **Prompt:**
 > I want to set it up to auto-deploy to GitHub Pages with every commit.

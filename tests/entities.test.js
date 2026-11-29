@@ -11,6 +11,9 @@ function createAudioStub() {
     playSwordSwing: rec('swing'),
     playHit: rec('hit'),
     playDoor: rec('door'),
+    playFootstep: rec('footstep'),
+    playGuardAlert: rec('guardAlert'),
+    playMonsterAlert: rec('monsterAlert'),
     playAlert: rec('alert'),
     playPlayerHurt: rec('hurt'),
     playTreasure: rec('treasure'),
@@ -53,8 +56,15 @@ test('guard spots player in line of sight and returns to patrol after losing sig
   updateEntities(state, 0.05, audio, (msg) => toasts.push(msg));
   assert.equal(guard.state, 'chase');
   assert.equal(guard.alerted, true);
-  assert.ok(audio.calls.includes('alert'));
+  assert.ok(audio.calls.includes('guardAlert'));
   assert.ok(toasts.some((m) => m.includes('guard spotted you')));
+
+  const monster = state.level.entities.find((e) => e.kind === 'monster');
+  assert.ok(monster);
+  monster.x = state.player.x + 0.8;
+  monster.y = state.player.y - 1.5;
+  updateEntities(state, 0.05, audio, (msg) => toasts.push(msg));
+  assert.ok(audio.calls.includes('monsterAlert'));
 
   // Move guard far outside entrance hall behind walls and advance > 4 seconds
   guard.x = 1.5;
@@ -163,4 +173,46 @@ test('treasure and potion auto-pickups update state and player HP', () => {
     state.level.entities.filter((e) => e.kind === 'guard' || e.kind === 'monster').length >
       beforeEnemies
   );
+});
+
+test('living enemies block passing through each other and through the player, while dead enemies do not', () => {
+  const state = makeTestState();
+  const audio = createAudioStub();
+  const guards = state.level.entities.filter((e) => e.kind === 'guard');
+  assert.ok(guards.length >= 2);
+  state.level.entities = guards.slice(0, 2);
+
+  const entrance = state.level.rooms.find((r) => r.id === state.level.entranceRoomId);
+  assert.ok(entrance && entrance.w >= 4);
+  const rowY = entrance.y + 1.5;
+  state.player.x = entrance.x + entrance.w - 0.5;
+  state.player.y = rowY;
+
+  const [g1, g2] = state.level.entities;
+  g1.role = 'patrol';
+  g2.role = 'patrol';
+  g1.x = entrance.x + 0.5;
+  g1.y = rowY;
+  g1.dirX = 1;
+  g1.dirY = 0;
+  g1.state = 'chase';
+
+  // g2 sits directly between g1 and player, blocking g1 from passing through g2
+  g2.x = entrance.x + 1.15;
+  g2.y = rowY;
+  g2.state = 'chase';
+
+  for (let i = 0; i < 10; i++) {
+    updateEntities(state, 0.05, audio, () => {});
+  }
+  const sep = Math.hypot(g1.x - g2.x, g1.y - g2.y);
+  assert.ok(sep >= 0.45, `expected living enemies to stay separated, got ${sep}`);
+
+  // Once g2 is dead, g1 can move past g2 toward the player
+  g2.state = 'dead';
+  const beforeX = g1.x;
+  for (let i = 0; i < 6; i++) {
+    updateEntities(state, 0.05, audio, () => {});
+  }
+  assert.ok(g1.x > beforeX);
 });

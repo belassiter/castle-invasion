@@ -9,11 +9,35 @@ import {
 import { getLevelTheme } from './themes.js';
 
 const PLAYER_RADIUS = 0.25;
+const PLAYER_ENEMY_MIN_DIST = 0.52;
 const MOVE_SPEED = 3.2;
 const TURN_SPEED = 2.4;
 
 function deriveLevelSeed(baseSeed, levelNumber) {
   return levelNumber <= 1 ? baseSeed : `${baseSeed}-L${levelNumber}`;
+}
+
+function computeLevelAchievements(state) {
+  const achievements = [];
+  if (state.kills === 0) {
+    achievements.push({
+      id: 'ghost',
+      symbol: '☮',
+      label: 'GHOST THIEF — Zero Kills!',
+    });
+  }
+
+  const remainingEnemies = state.level.entities.filter(
+    (e) => (e.kind === 'guard' || e.kind === 'monster') && e.state !== 'dead'
+  ).length;
+  if (remainingEnemies === 0) {
+    achievements.push({
+      id: 'vanquisher',
+      symbol: '💀',
+      label: 'CASTLE CLEARED — All Enemies Defeated!',
+    });
+  }
+  return achievements;
 }
 
 /**
@@ -43,11 +67,13 @@ export function createGame(audio, showToast, onPhaseChange) {
     kills: 0,
     elapsedTime: 0,
     levelHistory: [],
+    lastAchievements: [],
     attackCooldown: 0,
     attackAnimTimer: 0,
     flashColor: 'damage',
     flashTimer: 0,
   };
+  let lastStepIndex = 0;
 
   function setupLevel(levelNumber, seedOption) {
     state.levelNumber = levelNumber;
@@ -69,10 +95,12 @@ export function createGame(audio, showToast, onPhaseChange) {
     state.ambushSpawned = false;
     state.kills = 0;
     state.elapsedTime = 0;
+    state.lastAchievements = [];
     state.attackCooldown = 0;
     state.attackAnimTimer = 0;
     state.flashTimer = 0;
     mouseDeltaX = 0;
+    lastStepIndex = 0;
     revealAroundPlayer(state.level, state.player.x, state.player.y);
   }
 
@@ -84,7 +112,7 @@ export function createGame(audio, showToast, onPhaseChange) {
     state.phase = 'playing';
     onPhaseChange('playing');
     const theme = getLevelTheme(1);
-    showToast(`Level 1 — ${theme.name} Keep (${state.level.width}x${state.level.height})`);
+    showToast(`Level 1 — ${theme.name} Keep`);
   }
 
   function startNextLevel() {
@@ -94,10 +122,10 @@ export function createGame(audio, showToast, onPhaseChange) {
     state.phase = 'playing';
     onPhaseChange('playing');
     const theme = getLevelTheme(nextLevel);
-    showToast(`Level ${nextLevel} — ${theme.name} Keep (${state.level.width}x${state.level.height})`);
+    showToast(`Level ${nextLevel} — ${theme.name} Keep`);
   }
 
-  function canPlayerOccupy(x, y) {
+  function canPlayerOccupy(x, y, prevX = state.player.x, prevY = state.player.y) {
     const offsets = [
       [-PLAYER_RADIUS, -PLAYER_RADIUS],
       [PLAYER_RADIUS, -PLAYER_RADIUS],
@@ -106,6 +134,16 @@ export function createGame(audio, showToast, onPhaseChange) {
     ];
     for (const [ox, oy] of offsets) {
       if (isSolidForMovement(state.level, x + ox, y + oy)) {
+        return false;
+      }
+    }
+
+    for (const entity of state.level.entities) {
+      if (entity.collected || entity.state === 'dead') continue;
+      if (entity.kind !== 'guard' && entity.kind !== 'monster') continue;
+      const oldDist = Math.hypot(prevX - entity.x, prevY - entity.y);
+      const newDist = Math.hypot(x - entity.x, y - entity.y);
+      if (newDist < PLAYER_ENEMY_MIN_DIST && newDist < oldDist) {
         return false;
       }
     }
@@ -182,14 +220,15 @@ export function createGame(audio, showToast, onPhaseChange) {
 
       if (getTile(state.level, tx, ty) === TILE_EXIT) {
         if (state.hasTreasure) {
+          const achievements = computeLevelAchievements(state);
+          state.lastAchievements = achievements;
           state.levelHistory.push({
             levelNumber: state.levelNumber,
             status: 'cleared',
             elapsedTime: state.elapsedTime,
             kills: state.kills,
             seed: state.level.seed,
-            width: state.level.width,
-            height: state.level.height,
+            achievements,
           });
           state.phase = 'victory';
           audio.playVictory();
@@ -253,15 +292,27 @@ export function createGame(audio, showToast, onPhaseChange) {
       moveX = moveX * scale * MOVE_SPEED * dt;
       moveY = moveY * scale * MOVE_SPEED * dt;
 
-      if (canPlayerOccupy(state.player.x + moveX, state.player.y)) {
+      const prevX = state.player.x;
+      const prevY = state.player.y;
+      if (canPlayerOccupy(state.player.x + moveX, state.player.y, prevX, prevY)) {
         state.player.x += moveX;
       }
-      if (canPlayerOccupy(state.player.x, state.player.y + moveY)) {
+      if (canPlayerOccupy(state.player.x, state.player.y + moveY, state.player.x, prevY)) {
         state.player.y += moveY;
       }
 
-      state.player.bobPhase += dt * 10 * Math.min(1, moveMag);
-      state.player.moveIntensity = Math.min(1, state.player.moveIntensity + dt * 8);
+      const movedDist = Math.hypot(state.player.x - prevX, state.player.y - prevY);
+      if (movedDist > 0.0005) {
+        state.player.bobPhase += dt * 10 * Math.min(1, moveMag);
+        state.player.moveIntensity = Math.min(1, state.player.moveIntensity + dt * 8);
+        const stepIdx = Math.floor(state.player.bobPhase / Math.PI);
+        if (stepIdx !== lastStepIndex) {
+          lastStepIndex = stepIdx;
+          audio.playFootstep?.(stepIdx);
+        }
+      } else {
+        state.player.moveIntensity = Math.max(0, state.player.moveIntensity - dt * 8);
+      }
     } else {
       state.player.moveIntensity = Math.max(0, state.player.moveIntensity - dt * 8);
     }
@@ -271,14 +322,14 @@ export function createGame(audio, showToast, onPhaseChange) {
     updateEntities(state, dt, audio, showToast);
 
     if (state.player.hp <= 0) {
+      state.lastAchievements = [];
       state.levelHistory.push({
         levelNumber: state.levelNumber,
         status: 'fallen',
         elapsedTime: state.elapsedTime,
         kills: state.kills,
         seed: state.level.seed,
-        width: state.level.width,
-        height: state.level.height,
+        achievements: [],
       });
       state.phase = 'gameover';
       audio.playGameOver();

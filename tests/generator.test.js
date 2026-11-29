@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  TILE_BANNER,
   TILE_DOOR,
   TILE_EMPTY,
   TILE_EXIT,
+  TILE_STONE,
+  TILE_TORCH,
   generateCastle,
 } from '../src/generator.js';
 import { getLevelTheme, getLevelThemeIndex } from '../src/themes.js';
+
+function isWallTile(t) {
+  return t === TILE_STONE || t === TILE_BANNER || t === TILE_TORCH || t === TILE_EXIT;
+}
 
 function bfsReachable(level) {
   const { width, height, grid, playerStart } = level;
@@ -127,6 +134,31 @@ test('generateCastle satisfies room/atrium/door, vault guard, and reachability i
 
     const seenAdjacentPairs = new Set();
     for (const door of level.doors.values()) {
+      // Strict doorframe: solid walls left/right & empty front/back (or rotated)
+      const horizFrame =
+        isWallTile(level.grid[door.y][door.x - 1]) &&
+        isWallTile(level.grid[door.y][door.x + 1]) &&
+        level.grid[door.y - 1][door.x] === TILE_EMPTY &&
+        level.grid[door.y + 1][door.x] === TILE_EMPTY;
+      const vertFrame =
+        isWallTile(level.grid[door.y - 1][door.x]) &&
+        isWallTile(level.grid[door.y + 1][door.x]) &&
+        level.grid[door.y][door.x - 1] === TILE_EMPTY &&
+        level.grid[door.y][door.x + 1] === TILE_EMPTY;
+      assert.ok(horizFrame || vertFrame, `invalid doorframe at ${door.x},${door.y} for L${levelNumber} ${seed}`);
+
+      // No orthogonally or diagonally adjacent doors (prevents offset double-doors)
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          assert.notEqual(
+            level.grid[door.y + dy][door.x + dx],
+            TILE_DOOR,
+            `adjacent/offset door near ${door.x},${door.y} for L${levelNumber} ${seed}`
+          );
+        }
+      }
+
       const adjRooms = new Set();
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const rid = getRoomIdAt(level.rooms, door.x + dx, door.y + dy);
@@ -138,6 +170,11 @@ test('generateCastle satisfies room/atrium/door, vault guard, and reachability i
         assert.equal(seenAdjacentPairs.has(key), false, `duplicate door between rooms ${key}`);
         seenAdjacentPairs.add(key);
       }
+    }
+
+    if (level.hallwayWing) {
+      assert.ok(level.hallwayWing.sideACount >= 2 && level.hallwayWing.sideBCount >= 2);
+      assert.ok(level.hallwayWing.doorCount >= 4 && level.hallwayWing.doorCount <= 10);
     }
 
     for (const door of level.doors.values()) {
@@ -170,4 +207,18 @@ test('enemy count increases across higher levels with same seed base', () => {
   const l3 = generateCastle({ levelNumber: 3, seed: 'scale-check-L3' });
   assert.ok(l1.initialEnemyCount >= 4);
   assert.ok(l3.initialEnemyCount > l1.initialEnemyCount);
+});
+
+test('hallwayWing spawns opportunistically across seeds with 4..10 doors', () => {
+  let foundWing = false;
+  for (let s = 1; s <= 30; s++) {
+    const lvl = generateCastle({ levelNumber: 2, seed: `wing-${s}` });
+    if (lvl.hallwayWing) {
+      foundWing = true;
+      assert.ok(lvl.hallwayWing.sideACount >= 2);
+      assert.ok(lvl.hallwayWing.sideBCount >= 2);
+      assert.ok(lvl.hallwayWing.doorCount >= 4 && lvl.hallwayWing.doorCount <= 10);
+    }
+  }
+  assert.equal(foundWing, true);
 });

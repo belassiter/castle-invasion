@@ -14,7 +14,7 @@ export function createAudio() {
         ctx = new AudioCtx();
       }
       if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
+        ctx.resume().catch(() => { });
       }
       return ctx;
     } catch {
@@ -61,6 +61,92 @@ export function createAudio() {
     },
     playDoor() {
       tone(110, 165, 0.18, 'triangle', 0.12);
+    },
+    playFootstep(stepIndex = 0) {
+      const pitch = stepIndex % 2 === 0 ? 92 : 78;
+      tone(pitch, 45, 0.045, 'triangle', 0.032);
+    },
+    playGuardAlert() {
+      tone(520, 740, 0.12, 'square', 0.11);
+      tone(680, 880, 0.12, 'square', 0.1, 0.09);
+    },
+    playMonsterAlert() {
+      const audioCtx = ensureContext();
+      if (!audioCtx) return;
+      try {
+        const now = audioCtx.currentTime;
+        const duration = 0.44;
+
+        // Lowpass-filtered detuned sawtooth growl with guttural LFO snarl
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.Q.setValueAtTime(3.2, now);
+        filter.frequency.setValueAtTime(640, now);
+        filter.frequency.exponentialRampToValueAtTime(190, now + duration);
+
+        const masterGain = audioCtx.createGain();
+        masterGain.gain.setValueAtTime(0.0001, now);
+        masterGain.gain.linearRampToValueAtTime(0.22, now + 0.03);
+        masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        filter.connect(masterGain);
+        masterGain.connect(audioCtx.destination);
+
+        const lfo = audioCtx.createOscillator();
+        const lfoGain = audioCtx.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(26, now);
+        lfoGain.gain.setValueAtTime(16, now);
+        lfo.connect(lfoGain);
+
+        for (const [fStart, fEnd] of [
+          [115, 48],
+          [123, 53],
+        ]) {
+          const osc = audioCtx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(fStart, now);
+          osc.frequency.exponentialRampToValueAtTime(fEnd, now + duration);
+          lfoGain.connect(osc.frequency);
+          osc.connect(filter);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        }
+
+        lfo.start(now);
+        lfo.stop(now + duration + 0.02);
+
+        // Filtered noise roar burst for beastly texture
+        const roarDur = 0.34;
+        const bufferSize = Math.max(1, Math.floor(audioCtx.sampleRate * roarDur));
+        const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = noiseBuffer;
+
+        const roarFilter = audioCtx.createBiquadFilter();
+        roarFilter.type = 'bandpass';
+        roarFilter.Q.setValueAtTime(2.0, now);
+        roarFilter.frequency.setValueAtTime(450, now);
+        roarFilter.frequency.exponentialRampToValueAtTime(175, now + roarDur);
+
+        const roarGain = audioCtx.createGain();
+        roarGain.gain.setValueAtTime(0.0001, now);
+        roarGain.gain.linearRampToValueAtTime(0.16, now + 0.025);
+        roarGain.gain.exponentialRampToValueAtTime(0.0001, now + roarDur);
+
+        noise.connect(roarFilter);
+        roarFilter.connect(roarGain);
+        roarGain.connect(audioCtx.destination);
+        noise.start(now);
+        noise.stop(now + roarDur + 0.02);
+      } catch {
+        // Ignore audio failures when browser blocks playback.
+      }
     },
     playAlert() {
       tone(520, 740, 0.12, 'square', 0.11);

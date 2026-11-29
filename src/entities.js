@@ -2,6 +2,12 @@ import { createRng } from './generator.js';
 import { TILE_EMPTY, hasLineOfSight, isSolidForMovement } from './map.js';
 
 const ENEMY_RADIUS = 0.26;
+const PLAYER_ENEMY_MIN_DIST = 0.52;
+const ENEMY_ENEMY_MIN_DIST = 0.54;
+
+function isLivingActor(entity) {
+  return (entity.kind === 'guard' || entity.kind === 'monster') && entity.state !== 'dead';
+}
 
 function isPointInRoom(room, tx, ty) {
   return Boolean(room && tx >= room.x && tx < room.x + room.w && ty >= room.y && ty < room.y + room.h);
@@ -129,7 +135,7 @@ export function spawnTreasureAmbush(state) {
   return spawned;
 }
 
-function canEnemyOccupy(level, x, y) {
+function canEnemyOccupy(level, entity, x, y, player = null) {
   const offsets = [
     [-ENEMY_RADIUS, -ENEMY_RADIUS],
     [ENEMY_RADIUS, -ENEMY_RADIUS],
@@ -141,19 +147,37 @@ function canEnemyOccupy(level, x, y) {
       return false;
     }
   }
+
+  if (player) {
+    const oldDist = Math.hypot(entity.x - player.x, entity.y - player.y);
+    const newDist = Math.hypot(x - player.x, y - player.y);
+    if (newDist < PLAYER_ENEMY_MIN_DIST && newDist < oldDist) {
+      return false;
+    }
+  }
+
+  for (const other of level.entities) {
+    if (other === entity || other.collected || !isLivingActor(other)) continue;
+    const oldDist = Math.hypot(entity.x - other.x, entity.y - other.y);
+    const newDist = Math.hypot(x - other.x, y - other.y);
+    if (newDist < ENEMY_ENEMY_MIN_DIST && newDist < oldDist) {
+      return false;
+    }
+  }
+
   return true;
 }
 
-function moveWithSlide(level, entity, dx, dy) {
-  if (canEnemyOccupy(level, entity.x + dx, entity.y)) {
+function moveWithSlide(level, entity, dx, dy, player = null) {
+  if (canEnemyOccupy(level, entity, entity.x + dx, entity.y, player)) {
     entity.x += dx;
   }
-  if (canEnemyOccupy(level, entity.x, entity.y + dy)) {
+  if (canEnemyOccupy(level, entity, entity.x, entity.y + dy, player)) {
     entity.y += dy;
   }
 }
 
-function pickNewPatrolDirection(level, entity) {
+function pickNewPatrolDirection(level, entity, player = null) {
   const candidates = [
     [entity.dirX, entity.dirY],
     [-entity.dirY, entity.dirX],
@@ -162,7 +186,7 @@ function pickNewPatrolDirection(level, entity) {
   ];
   for (const [cx, cy] of candidates) {
     if (cx === 0 && cy === 0) continue;
-    if (canEnemyOccupy(level, entity.x + cx * 0.45, entity.y + cy * 0.45)) {
+    if (canEnemyOccupy(level, entity, entity.x + cx * 0.45, entity.y + cy * 0.45, player)) {
       entity.dirX = cx;
       entity.dirY = cy;
       return;
@@ -225,8 +249,15 @@ export function updateEntities(state, dt, audio, showToast) {
     if (canSeePlayer) {
       if (entity.state === 'patrol' && !entity.alerted) {
         entity.alerted = true;
-        audio.playAlert();
-        showToast(entity.kind === 'guard' ? 'A guard spotted you!' : 'A castle monster spotted you!');
+        if (entity.kind === 'monster') {
+          if (audio.playMonsterAlert) audio.playMonsterAlert();
+          else audio.playAlert?.();
+          showToast('A castle monster spotted you!');
+        } else {
+          if (audio.playGuardAlert) audio.playGuardAlert();
+          else audio.playAlert?.();
+          showToast('A guard spotted you!');
+        }
       }
       entity.state = 'chase';
       entity.lostSightTimer = 0;
@@ -245,17 +276,17 @@ export function updateEntities(state, dt, audio, showToast) {
         const homeDist = Math.hypot(homeDx, homeDy);
         if (homeDist > 0.15) {
           const returnSpeed = 1.4;
-          moveWithSlide(level, entity, (homeDx / homeDist) * returnSpeed * dt, (homeDy / homeDist) * returnSpeed * dt);
+          moveWithSlide(level, entity, (homeDx / homeDist) * returnSpeed * dt, (homeDy / homeDist) * returnSpeed * dt, player);
         }
       } else {
         const speed = entity.kind === 'guard' ? 1.15 : 0.75;
         const stepX = entity.dirX * speed * dt;
         const stepY = entity.dirY * speed * dt;
-        if (canEnemyOccupy(level, entity.x + stepX, entity.y + stepY)) {
+        if (canEnemyOccupy(level, entity, entity.x + stepX, entity.y + stepY, player)) {
           entity.x += stepX;
           entity.y += stepY;
         } else {
-          pickNewPatrolDirection(level, entity);
+          pickNewPatrolDirection(level, entity, player);
         }
       }
     } else if (entity.state === 'chase') {
@@ -274,7 +305,7 @@ export function updateEntities(state, dt, audio, showToast) {
         const chaseSpeed = entity.kind === 'guard' ? 1.85 : 2.15;
         const nx = dx / dist;
         const ny = dy / dist;
-        moveWithSlide(level, entity, nx * chaseSpeed * dt, ny * chaseSpeed * dt);
+        moveWithSlide(level, entity, nx * chaseSpeed * dt, ny * chaseSpeed * dt, player);
       }
     }
   }
@@ -325,7 +356,7 @@ export function attackInFront(state, audio, showToast) {
   const kbDist = Math.max(0.01, bestDist);
   const kbX = ((bestTarget.x - player.x) / kbDist) * 0.25;
   const kbY = ((bestTarget.y - player.y) / kbDist) * 0.25;
-  moveWithSlide(level, bestTarget, kbX, kbY);
+  moveWithSlide(level, bestTarget, kbX, kbY, player);
 
   audio.playHit();
 

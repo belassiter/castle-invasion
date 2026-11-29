@@ -11,6 +11,9 @@ function createAudioStub() {
     playSwordSwing: rec('swing'),
     playHit: rec('hit'),
     playDoor: rec('door'),
+    playFootstep: rec('footstep'),
+    playGuardAlert: rec('guardAlert'),
+    playMonsterAlert: rec('monsterAlert'),
     playAlert: rec('alert'),
     playPlayerHurt: rec('hurt'),
     playTreasure: rec('treasure'),
@@ -20,16 +23,32 @@ function createAudioStub() {
   };
 }
 
-test('player moves smoothly and slides along walls without clipping inside', () => {
+test('player moves smoothly, plays footsteps, slides along walls, and is blocked by living enemies', () => {
   const audio = createAudioStub();
   const game = createGame(audio, () => {}, () => {});
   game.startNewGame(101);
 
   const startY = game.state.player.y;
   game.setKey('KeyW', true);
-  game.update(0.2);
+  for (let i = 0; i < 6; i++) {
+    game.update(0.08);
+  }
   assert.ok(game.state.player.y < startY);
+  assert.ok(audio.calls.includes('footstep'));
   game.setKey('KeyW', false);
+
+  // Living enemy blocks player from walking through it
+  const guard = game.state.level.entities.find((e) => e.kind === 'guard');
+  assert.ok(guard);
+  guard.x = game.state.player.x;
+  guard.y = game.state.player.y - 0.6;
+  const blockedStartY = game.state.player.y;
+  game.setKey('KeyW', true);
+  game.update(0.15);
+  assert.ok(Math.hypot(game.state.player.x - guard.x, game.state.player.y - guard.y) >= 0.45);
+  assert.ok(game.state.player.y >= blockedStartY - 0.15);
+  game.setKey('KeyW', false);
+  guard.state = 'dead';
 
   // Position player against the south wall inside the entrance hall and push diagonally
   const exit = game.state.level.exitPos;
@@ -119,6 +138,60 @@ test('player transitions to gameover when HP reaches 0 and records run level his
   assert.equal(game.state.levelHistory.length, 2);
   assert.equal(game.state.levelHistory[0].levelNumber, 1);
   assert.equal(game.state.levelHistory[0].status, 'cleared');
+  assert.ok(game.state.levelHistory[0].achievements.some((a) => a.symbol === '☮'));
   assert.equal(game.state.levelHistory[1].levelNumber, 2);
   assert.equal(game.state.levelHistory[1].status, 'fallen');
+  assert.equal(game.state.levelHistory[1].achievements.length, 0);
+});
+
+test('all-enemies-defeated skull achievement requires defeating initial and spawned enemies', () => {
+  const audio = createAudioStub();
+  const game = createGame(audio, () => {}, () => {});
+  game.startNewGame('skull-seed');
+
+  const treasure = game.state.level.entities.find((e) => e.kind === 'treasure');
+  game.state.player.x = treasure.x;
+  game.state.player.y = treasure.y;
+  game.update(0.016); // picks up treasure & spawns ambush enemies
+  assert.equal(game.state.hasTreasure, true);
+  assert.equal(game.state.ambushSpawned, true);
+
+  // Leave 1 enemy alive -> no skull achievement
+  const enemies = game.state.level.entities.filter(
+    (e) => e.kind === 'guard' || e.kind === 'monster'
+  );
+  for (let i = 0; i < enemies.length - 1; i++) {
+    enemies[i].state = 'dead';
+  }
+  game.state.kills = enemies.length - 1;
+
+  const exit = game.state.level.exitPos;
+  game.state.player.x = exit.x + 0.5;
+  game.state.player.y = exit.y - 0.7;
+  game.state.player.angle = Math.PI / 2;
+  game.interact();
+  assert.equal(game.state.lastAchievements.some((a) => a.symbol === '💀'), false);
+
+  // Now defeat every enemy (including ambush) on Level 2 -> earns skull achievement
+  game.startNextLevel();
+  const t2 = game.state.level.entities.find((e) => e.kind === 'treasure');
+  game.state.player.x = t2.x;
+  game.state.player.y = t2.y;
+  game.update(0.016);
+
+  const l2Enemies = game.state.level.entities.filter(
+    (e) => e.kind === 'guard' || e.kind === 'monster'
+  );
+  for (const e of l2Enemies) {
+    e.state = 'dead';
+  }
+  game.state.kills = l2Enemies.length;
+
+  const exit2 = game.state.level.exitPos;
+  game.state.player.x = exit2.x + 0.5;
+  game.state.player.y = exit2.y - 0.7;
+  game.state.player.angle = Math.PI / 2;
+  game.interact();
+  assert.ok(game.state.lastAchievements.some((a) => a.symbol === '💀'));
+  assert.ok(game.state.levelHistory[1].achievements.some((a) => a.symbol === '💀'));
 });

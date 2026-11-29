@@ -125,12 +125,49 @@ function addAtriumPillars(grid, owner, atrium) {
   }
 }
 
+function isSolidWallTile(tile) {
+  return tile === TILE_STONE || tile === TILE_BANNER || tile === TILE_TORCH || tile === TILE_EXIT;
+}
+
+function hasStrictDoorFrame(grid, x, y) {
+  const w = grid[0].length;
+  const h = grid.length;
+  if (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1) return false;
+  const horizDoor =
+    isSolidWallTile(grid[y][x - 1]) &&
+    isSolidWallTile(grid[y][x + 1]) &&
+    grid[y - 1][x] === TILE_EMPTY &&
+    grid[y + 1][x] === TILE_EMPTY;
+  const vertDoor =
+    isSolidWallTile(grid[y - 1][x]) &&
+    isSolidWallTile(grid[y + 1][x]) &&
+    grid[y][x - 1] === TILE_EMPTY &&
+    grid[y][x + 1] === TILE_EMPTY;
+  return horizDoor || vertDoor;
+}
+
+function hasAdjacentDoorOrExit(grid, x, y) {
+  const w = grid[0].length;
+  const h = grid.length;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const t = grid[ny][nx];
+      if (t === TILE_DOOR || t === TILE_EXIT) return true;
+    }
+  }
+  return false;
+}
+
 function isValidDoorFrame(grid, x, y) {
   const w = grid[0].length;
   const h = grid.length;
   if (x <= 0 || y <= 0 || x >= w - 1 || y >= h - 1) return false;
-  const horizWalls = grid[y][x - 1] !== TILE_EMPTY && grid[y][x + 1] !== TILE_EMPTY;
-  const vertWalls = grid[y - 1][x] !== TILE_EMPTY && grid[y + 1][x] !== TILE_EMPTY;
+  const horizWalls = isSolidWallTile(grid[y][x - 1]) && isSolidWallTile(grid[y][x + 1]);
+  const vertWalls = isSolidWallTile(grid[y - 1][x]) && isSolidWallTile(grid[y + 1][x]);
   return horizWalls || vertWalls;
 }
 
@@ -174,19 +211,12 @@ function getRoomDoorCandidates(grid, owner, room, otherRoomId, adjacentDoorPairs
     if (c.outX <= 0 || c.outY <= 0 || c.outX >= w - 1 || c.outY >= h - 1) continue;
     if (grid[c.y][c.x] === TILE_EXIT || grid[c.y][c.x] === TILE_DOOR) continue;
     if (grid[c.inY][c.inX] !== TILE_EMPTY) continue;
-    if (
-      grid[c.y - 1][c.x] === TILE_DOOR ||
-      grid[c.y + 1][c.x] === TILE_DOOR ||
-      grid[c.y][c.x - 1] === TILE_DOOR ||
-      grid[c.y][c.x + 1] === TILE_DOOR
-    ) {
-      continue;
-    }
+    if (hasAdjacentDoorOrExit(grid, c.x, c.y)) continue;
 
     const isHorizWall = c.y === room.y - 1 || c.y === room.y + room.h;
     if (isHorizWall) {
-      if (grid[c.y][c.x - 1] === TILE_EMPTY || grid[c.y][c.x + 1] === TILE_EMPTY) continue;
-    } else if (grid[c.y - 1][c.x] === TILE_EMPTY || grid[c.y + 1][c.x] === TILE_EMPTY) {
+      if (!isSolidWallTile(grid[c.y][c.x - 1]) || !isSolidWallTile(grid[c.y][c.x + 1])) continue;
+    } else if (!isSolidWallTile(grid[c.y - 1][c.x]) || !isSolidWallTile(grid[c.y + 1][c.x])) {
       continue;
     }
 
@@ -206,6 +236,17 @@ function getRoomDoorCandidates(grid, owner, room, otherRoomId, adjacentDoorPairs
 
     const outOwner = owner[c.outY][c.outX];
     if (outOwner >= 0 && outOwner !== otherRoomId) continue;
+    if (hasAdjacentDoorOrExit(grid, c.outX, c.outY)) continue;
+
+    const outAdj = getAdjacentRoomIds(owner, c.outX, c.outY);
+    let outForbidden = false;
+    for (const rId of outAdj) {
+      if (rId !== room.id && rId !== otherRoomId) {
+        outForbidden = true;
+        break;
+      }
+    }
+    if (outForbidden) continue;
 
     candidates.push(c);
   }
@@ -262,22 +303,10 @@ function findCorridorPath(grid, owner, startX, startY, targetX, targetY, roomAId
       if (nIdx !== targetIdx) {
         if (cellOwner >= 0) continue;
         if (grid[ny][nx] === TILE_DOOR || grid[ny][nx] === TILE_EXIT) continue;
+        if (grid[ny][nx] === TILE_STONE && hasAdjacentDoorOrExit(grid, nx, ny)) continue;
 
         const adj = getAdjacentRoomIds(owner, nx, ny);
-        let touchesOther = false;
-        for (const rId of adj) {
-          if (rId !== roomAId && rId !== roomBId) {
-            touchesOther = true;
-            break;
-          }
-          if (curr !== startIdx && (rId === roomAId || rId === roomBId)) {
-            if (Math.abs(nx - targetX) + Math.abs(ny - targetY) > 1) {
-              touchesOther = true;
-              break;
-            }
-          }
-        }
-        if (touchesOther) continue;
+        if (adj.size > 0) continue;
       }
 
       const stepCost = cellOwner === -2 ? 1 : 2.5;
@@ -329,7 +358,9 @@ function connectTwoRooms(grid, owner, doors, roomA, roomB, adjacentDoorPairs, rn
   const pairs = [];
   for (const a of candsA) {
     for (const b of candsB) {
-      if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) <= 1) continue;
+      if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 1) continue;
+      if (Math.max(Math.abs(a.outX - b.x), Math.abs(a.outY - b.y)) <= 1) continue;
+      if (Math.max(Math.abs(b.outX - a.x), Math.abs(b.outY - a.y)) <= 1) continue;
       const d = Math.abs(a.outX - b.outX) + Math.abs(a.outY - b.outY);
       pairs.push({ a, b, d });
     }
@@ -337,10 +368,12 @@ function connectTwoRooms(grid, owner, doors, roomA, roomB, adjacentDoorPairs, rn
   pairs.sort((p, q) => p.d - q.d);
 
   for (const { a, b } of pairs.slice(0, 50)) {
+    if (hasAdjacentDoorOrExit(grid, a.x, a.y) || hasAdjacentDoorOrExit(grid, b.x, b.y)) continue;
     const startOwner = owner[a.outY][a.outX];
     const endOwner = owner[b.outY][b.outX];
     if (startOwner >= 0 || endOwner >= 0) continue;
     if (grid[a.outY][a.outX] === TILE_DOOR || grid[b.outY][b.outX] === TILE_DOOR) continue;
+    if (hasAdjacentDoorOrExit(grid, a.outX, a.outY) || hasAdjacentDoorOrExit(grid, b.outX, b.outY)) continue;
 
     const path = findCorridorPath(grid, owner, a.outX, a.outY, b.outX, b.outY, roomA.id, roomB.id);
     if (!path || path.length === 0) continue;
@@ -451,6 +484,123 @@ function getRoomDistance(room, grid, tileDist, width) {
   return best === Infinity ? -1 : best;
 }
 
+function tryPlaceHallwayWing(grid, owner, doors, rooms, adjacentDoorPairs, rng) {
+  const height = grid.length;
+  const width = grid[0].length;
+  if (width < 20 || height < 20) return null;
+  if (rng.next() >= 0.68) return null;
+
+  const horizontal = rng.next() < 0.5;
+  const maxDim = horizontal ? width - 4 : height - 4;
+  const maxPerSide = Math.min(5, Math.floor((maxDim - 1) / 4));
+  if (maxPerSide < 2) return null;
+
+  const preferredPerSide = rng.int(2, maxPerSide);
+  const candidatesPerSide = [preferredPerSide];
+  if (preferredPerSide > 2) candidatesPerSide.push(2);
+
+  for (const cap of candidatesPerSide) {
+    const sideACount = cap === 2 ? 2 : rng.int(2, cap);
+    const sideBCount = cap === 2 ? 2 : rng.int(2, cap);
+    const slotCount = Math.max(sideACount, sideBCount);
+    const spanLen = slotCount * 4 + 1;
+    const crossLen = 11; // 1 outer + 3 roomA + 1 doorwall + 1 hall + 1 doorwall + 3 roomB + 1 outer
+
+    const wingW = horizontal ? spanLen : crossLen;
+    const wingH = horizontal ? crossLen : spanLen;
+    if (wingW > width - 2 || wingH > height - 2) continue;
+
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const wx = rng.int(1, width - wingW - 1);
+      const wy = rng.int(1, height - wingH - 1);
+      const footprint = { x: wx + 1, y: wy + 1, w: wingW - 2, h: wingH - 2 };
+
+      let overlaps = false;
+      for (const existing of rooms) {
+        if (rectsOverlapWithPadding(footprint, existing, 1)) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) continue;
+
+      // Carve the 1-tile-wide narrow hallway
+      if (horizontal) {
+        const hallY = wy + 5;
+        for (let x = wx + 1; x < wx + wingW - 1; x++) {
+          grid[hallY][x] = TILE_EMPTY;
+          owner[hallY][x] = -2;
+        }
+      } else {
+        const hallX = wx + 5;
+        for (let y = wy + 1; y < wy + wingH - 1; y++) {
+          grid[y][hallX] = TILE_EMPTY;
+          owner[y][hallX] = -2;
+        }
+      }
+
+      const wingRooms = [];
+      const addWingSideRoom = (slotIdx, side) => {
+        let rx;
+        let ry;
+        let dx;
+        let dy;
+        if (horizontal) {
+          rx = wx + 1 + slotIdx * 4;
+          ry = side === 'A' ? wy + 1 : wy + 7;
+          dx = rx + 1;
+          dy = side === 'A' ? wy + 4 : wy + 6;
+        } else {
+          rx = side === 'A' ? wx + 1 : wx + 7;
+          ry = wy + 1 + slotIdx * 4;
+          dx = side === 'A' ? wx + 4 : wx + 6;
+          dy = ry + 1;
+        }
+
+        const room = {
+          id: rooms.length,
+          kind: 'room',
+          wingGroup: 1,
+          x: rx,
+          y: ry,
+          w: 3,
+          h: 3,
+          cx: rx + 1,
+          cy: ry + 1,
+        };
+        rooms.push(room);
+        wingRooms.push(room);
+        carveRoom(grid, owner, room);
+
+        grid[dy][dx] = TILE_DOOR;
+        doors.set(`${dx},${dy}`, { x: dx, y: dy, openAmount: 0, state: 'closed', timer: 0 });
+      };
+
+      const slotsA = rng.shuffle(Array.from({ length: slotCount }, (_, i) => i)).slice(0, sideACount).sort((a, b) => a - b);
+      const slotsB = rng.shuffle(Array.from({ length: slotCount }, (_, i) => i)).slice(0, sideBCount).sort((a, b) => a - b);
+
+      for (const s of slotsA) addWingSideRoom(s, 'A');
+      for (const s of slotsB) addWingSideRoom(s, 'B');
+
+      for (let i = 0; i < wingRooms.length; i++) {
+        for (let j = i + 1; j < wingRooms.length; j++) {
+          adjacentDoorPairs.add(pairKey(wingRooms[i].id, wingRooms[j].id));
+        }
+      }
+
+      return {
+        orientation: horizontal ? 'horizontal' : 'vertical',
+        sideACount,
+        sideBCount,
+        doorCount: sideACount + sideBCount,
+        roomIds: wingRooms.map((r) => r.id),
+      };
+    }
+  }
+
+  return null;
+}
+
 function decorateWalls(grid, rng) {
   const h = grid.length;
   const w = grid[0].length;
@@ -532,6 +682,9 @@ export function generateCastle(options = {}) {
   carveRoom(grid, owner, atrium);
   addAtriumPillars(grid, owner, atrium);
 
+  // 2b. Optional narrow 1-tile hallway wing with 2..5 rooms on each side (4..10 doors)
+  const hallwayWing = tryPlaceHallwayWing(grid, owner, doors, rooms, adjacentDoorPairs, rng);
+
   // 3. Additional Castle Rooms
   const targetRooms = clamp(Math.floor((width * height) / (compact ? 48 : 75)), 6, 28);
   const roomPad = compact ? 1 : 2;
@@ -593,6 +746,13 @@ export function generateCastle(options = {}) {
         )
       ) {
         inTree.add(edge.v);
+        if (rooms[edge.v].wingGroup) {
+          for (const wr of rooms) {
+            if (wr.wingGroup === rooms[edge.v].wingGroup) {
+              inTree.add(wr.id);
+            }
+          }
+        }
         mstEdges.push([edge.u, edge.v]);
         added = true;
         break;
@@ -614,30 +774,32 @@ export function generateCastle(options = {}) {
     return d > 0 && getDoorsTouchingRoom(doors, r).length > 0;
   });
 
-  const nonKeyRooms = reachableRooms.filter((r) => r.kind === 'room');
+  const nonKeyRooms = reachableRooms.filter((r) => r.kind === 'room' && !r.wingGroup);
+  const vaultEligibleRooms =
+    nonKeyRooms.length > 0 ? nonKeyRooms : reachableRooms.filter((r) => r.kind === 'room');
   const degree = new Map();
   for (const [u, v] of mstEdges) {
     degree.set(u, (degree.get(u) ?? 0) + 1);
     degree.set(v, (degree.get(v) ?? 0) + 1);
   }
 
-  const maxRoomDist = nonKeyRooms.reduce(
+  const maxRoomDist = vaultEligibleRooms.reduce(
     (max, r) => Math.max(max, roomDistMap.get(r.id) ?? 0),
     0
   );
   const minVaultDist = Math.max(5, Math.floor(maxRoomDist * 0.45));
   const maxVaultDist = Math.max(minVaultDist + 2, Math.floor(maxRoomDist * 0.88));
 
-  const leafCandidates = nonKeyRooms.filter(
+  const leafCandidates = vaultEligibleRooms.filter(
     (r) =>
       (degree.get(r.id) ?? 0) === 1 &&
       roomDistMap.get(r.id) >= minVaultDist &&
       roomDistMap.get(r.id) <= maxVaultDist
   );
-  const bandCandidates = nonKeyRooms.filter(
+  const bandCandidates = vaultEligibleRooms.filter(
     (r) => roomDistMap.get(r.id) >= minVaultDist && roomDistMap.get(r.id) <= maxVaultDist
   );
-  const farCandidates = nonKeyRooms.filter((r) => roomDistMap.get(r.id) >= minVaultDist);
+  const farCandidates = vaultEligibleRooms.filter((r) => roomDistMap.get(r.id) >= minVaultDist);
 
   let vaultRoom =
     leafCandidates.length > 0
@@ -646,7 +808,7 @@ export function generateCastle(options = {}) {
         ? rng.pick(bandCandidates)
         : farCandidates.length > 0
           ? rng.pick(farCandidates)
-          : nonKeyRooms.sort((a, b) => roomDistMap.get(b.id) - roomDistMap.get(a.id))[0];
+          : vaultEligibleRooms.sort((a, b) => roomDistMap.get(b.id) - roomDistMap.get(a.id))[0];
 
   if (vaultRoom) {
     vaultRoom.kind = 'vault';
@@ -673,38 +835,56 @@ export function generateCastle(options = {}) {
     }
   }
 
-  // 7. Prune unreachable rooms/doors so all remaining rooms are accessible with >= 1 door
-  tileDist = computeTileDistances(grid, playerStart.x, playerStart.y);
-
-  const finalRooms = [];
-  for (const r of rooms) {
-    const reachable = isRoomReachable(r, grid, tileDist, width);
-    const roomDoors = getDoorsTouchingRoom(doors, r);
-    if (!reachable || roomDoors.length === 0) {
-      for (let y = r.y; y < r.y + r.h; y++) {
-        for (let x = r.x; x < r.x + r.w; x++) {
-          grid[y][x] = TILE_STONE;
-          owner[y][x] = -1;
-        }
-      }
-    } else {
-      finalRooms.push(r);
-    }
-  }
-
-  tileDist = computeTileDistances(grid, playerStart.x, playerStart.y);
+  // 7. Prune invalid doors & unreachable rooms so all remaining rooms are accessible with >= 1 valid door
   for (const [k, door] of doors.entries()) {
-    const adjReachable =
-      tileDist[door.y * width + door.x] >= 0 &&
-      ((door.y > 0 && tileDist[(door.y - 1) * width + door.x] >= 0) ||
-        (door.y < height - 1 && tileDist[(door.y + 1) * width + door.x] >= 0) ||
-        (door.x > 0 && tileDist[door.y * width + (door.x - 1)] >= 0) ||
-        (door.x < width - 1 && tileDist[door.y * width + (door.x + 1)] >= 0));
-    if (!adjReachable) {
+    if (!hasStrictDoorFrame(grid, door.x, door.y) || hasAdjacentDoorOrExit(grid, door.x, door.y)) {
       grid[door.y][door.x] = TILE_STONE;
       doors.delete(k);
     }
   }
+
+  let activeRooms = [...rooms];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    tileDist = computeTileDistances(grid, playerStart.x, playerStart.y);
+    const nextRooms = [];
+    for (const r of activeRooms) {
+      const reachable = isRoomReachable(r, grid, tileDist, width);
+      const roomDoors = getDoorsTouchingRoom(doors, r);
+      if (!reachable || roomDoors.length === 0) {
+        for (let y = r.y; y < r.y + r.h; y++) {
+          for (let x = r.x; x < r.x + r.w; x++) {
+            grid[y][x] = TILE_STONE;
+            owner[y][x] = -1;
+          }
+        }
+        changed = true;
+      } else {
+        nextRooms.push(r);
+      }
+    }
+    activeRooms = nextRooms;
+
+    tileDist = computeTileDistances(grid, playerStart.x, playerStart.y);
+    for (const [k, door] of doors.entries()) {
+      const adjReachable =
+        tileDist[door.y * width + door.x] >= 0 &&
+        hasStrictDoorFrame(grid, door.x, door.y) &&
+        !hasAdjacentDoorOrExit(grid, door.x, door.y) &&
+        ((door.y > 0 && tileDist[(door.y - 1) * width + door.x] >= 0) ||
+          (door.y < height - 1 && tileDist[(door.y + 1) * width + door.x] >= 0) ||
+          (door.x > 0 && tileDist[door.y * width + (door.x - 1)] >= 0) ||
+          (door.x < width - 1 && tileDist[door.y * width + (door.x + 1)] >= 0));
+      if (!adjReachable) {
+        grid[door.y][door.x] = TILE_STONE;
+        doors.delete(k);
+        changed = true;
+      }
+    }
+  }
+  const finalRooms = activeRooms;
+  tileDist = computeTileDistances(grid, playerStart.x, playerStart.y);
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -917,6 +1097,12 @@ export function generateCastle(options = {}) {
     });
   }
 
+  const survivingWing =
+    hallwayWing &&
+    hallwayWing.roomIds.every((id) => finalRooms.some((r) => r.id === id))
+      ? hallwayWing
+      : null;
+
   return {
     levelNumber,
     seed: rng.seed,
@@ -927,6 +1113,7 @@ export function generateCastle(options = {}) {
     rooms: finalRooms,
     roomArea,
     initialEnemyCount,
+    hallwayWing: survivingWing,
     entranceRoomId: entrance.id,
     atriumId: atrium.id,
     vaultRoomId: vaultRoom ? vaultRoom.id : null,

@@ -24,7 +24,7 @@ const victoryTitleEl = document.getElementById('victoryTitle');
 const gameOverTitleEl = document.getElementById('gameOverTitle');
 const victoryStatsEl = document.getElementById('victoryStats');
 const gameOverStatsEl = document.getElementById('gameOverStats');
-const stealthBadgeEl = document.getElementById('stealthBadge');
+const achievementBadgesEl = document.getElementById('achievementBadges');
 
 const startBtn = document.getElementById('startBtn');
 const playAgainBtn = document.getElementById('playAgainBtn');
@@ -63,8 +63,16 @@ function updateOverlays(phase, state) {
     victoryStatsEl.innerHTML =
       `Time: <strong>${formatTime(state.elapsedTime)}</strong><br>` +
       `Defenders Defeated: <strong>${state.kills}</strong><br>` +
-      `Castle Size: <strong>${state.level.width}x${state.level.height}</strong> (Seed ${state.level.seed})`;
-    stealthBadgeEl.classList.toggle('hidden', state.kills !== 0);
+      `Castle Seed: <strong>${state.level.seed}</strong>`;
+    if (state.lastAchievements.length > 0) {
+      achievementBadgesEl.innerHTML = state.lastAchievements
+        .map((a) => `<span class="badge">${a.symbol} ${a.label}</span>`)
+        .join('');
+      achievementBadgesEl.classList.remove('hidden');
+    } else {
+      achievementBadgesEl.innerHTML = '';
+      achievementBadgesEl.classList.add('hidden');
+    }
   } else if (phase === 'gameover') {
     if (document.pointerLockElement === canvas) {
       document.exitPointerLock?.();
@@ -76,10 +84,15 @@ function updateOverlays(phase, state) {
       .map((entry) => {
         const statusLabel = entry.status === 'cleared' ? 'Cleared' : 'Fallen';
         const rowCls = entry.status === 'fallen' ? 'run-summary-row fallen' : 'run-summary-row';
+        const symbols = (entry.achievements ?? []).map((a) => a.symbol).join('');
+        const titles = (entry.achievements ?? []).map((a) => a.label).join(' | ');
         return (
           `<div class="${rowCls}">` +
-          `<span>Lvl ${entry.levelNumber} (${entry.width}x${entry.height})</span>` +
+          `<span>Lvl ${entry.levelNumber}</span>` +
+          `<span class="run-summary-meta">` +
           `<span>${statusLabel} · ${formatTime(entry.elapsedTime)} · ${entry.kills} kills</span>` +
+          `<span class="run-summary-ach" title="${titles}">${symbols}</span>` +
+          `</span>` +
           `</div>`
         );
       })
@@ -103,7 +116,7 @@ function updateHud() {
   hpValueEl.textContent = `${Math.ceil(player.hp)}/${player.maxHp}`;
   levelValueEl.textContent = `LVL ${levelNumber}`;
   killsValueEl.textContent = String(kills);
-  seedDisplayEl.textContent = phase === 'menu' ? '' : `#${level.seed} (${level.width}x${level.height})`;
+  seedDisplayEl.textContent = phase === 'menu' ? '' : `#${level.seed}`;
 
   if (hasTreasure) {
     objectiveTextEl.textContent = 'Escape to the Gate!';
